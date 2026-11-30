@@ -148,7 +148,50 @@ def descargar_imagenes(query: str, limit: int = 5, carpeta: str = "./temp_images
     return validas
 
 
+def buscar_candidatos(query: str, limit: int = 10) -> list[dict]:
+    """Devuelve candidatos SIN descargar ni verificar (imagen + página de origen),
+    para que Claude investigue la página y decida si autor y licencia están claros."""
+    vistos, out = set(), []
+    with DDGS() as ddgs:
+        for extra in ("creative commons", "public domain", ""):
+            try:
+                res = ddgs.images(f"{query} {extra}".strip(), max_results=limit * 2)
+            except Exception:
+                continue
+            for r in res:
+                pagina = r.get("url")
+                if not pagina or pagina in vistos or not r.get("image"):
+                    continue
+                vistos.add(pagina)
+                out.append({"url_imagen": r["image"], "pagina_origen": pagina,
+                            "titulo": r.get("title"), "web": urlparse(pagina).netloc})
+                if len(out) >= limit:
+                    return out
+    return out
+
+
+def descargar(url: str, ruta: str) -> bool:
+    """Descarga una imagen ya verificada a `ruta`. Devuelve True si es .jpg/.png válido."""
+    r = _get(url)
+    if not r:
+        return False
+    tipo = r.headers.get("Content-Type", "").lower()
+    if not any(t in tipo for t in ("jpeg", "jpg", "png")):
+        return False
+    os.makedirs(os.path.dirname(ruta) or ".", exist_ok=True)
+    with open(ruta, "wb") as f:
+        f.write(r.content)
+    return True
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--candidatos":
+        print(json.dumps(buscar_candidatos(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 10),
+                         ensure_ascii=False, indent=2))
+        sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[1] == "--descargar":
+        print("ok" if descargar(sys.argv[2], sys.argv[3]) else "error")
+        sys.exit(0)
     q = sys.argv[1] if len(sys.argv) > 1 else "movie theater"
     n = int(sys.argv[2]) if len(sys.argv) > 2 else 5
     out = sys.argv[3] if len(sys.argv) > 3 else "./temp_images"
